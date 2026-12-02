@@ -7,14 +7,33 @@ create table if not exists public.admins (
   created_at timestamptz not null default now()
 );
 
+-- Admin = terdaftar di public.admins. Admin yang sudah memasang 2FA baru dihitung sebagai admin
+-- setelah memasukkan kodenya (sesi aal2): kata sandi yang bocor saja tidak cukup untuk mengubah isi.
+-- Sama persis dengan 0003_brankas.sql (dicek oleh tests/sql/security.test.ts).
 create or replace function public.is_admin()
 returns boolean
-language sql
+language plpgsql
 stable
 security definer
 set search_path = public
 as $$
-  select exists (select 1 from public.admins where user_id = auth.uid());
+declare
+  has_factor boolean;
+begin
+  if not exists (select 1 from public.admins where user_id = auth.uid()) then
+    return false;
+  end if;
+  if coalesce(auth.jwt() ->> 'aal', 'aal1') = 'aal2' then
+    return true;
+  end if;
+  begin
+    select exists (select 1 from auth.mfa_factors where user_id = auth.uid() and status = 'verified') into has_factor;
+  exception
+    when undefined_table or insufficient_privilege then
+      has_factor := false; -- daftar 2FA tidak terbaca: tetap seperti sebelum v0.2.15 (Brankas tetap wajib 2FA)
+  end;
+  return not has_factor;
+end;
 $$;
 
 -- Dipakai `npm run doctor` untuk memastikan sudah ada akun admin (hanya mengembalikan jumlah).

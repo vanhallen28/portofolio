@@ -1,6 +1,7 @@
 import { readFileSync } from "node:fs";
 import { PGlite } from "@electric-sql/pglite";
 import { beforeAll, describe, expect, it } from "vitest";
+import { AUTH_JWT_MFA } from "./supabase-auth";
 import { aggregateVisits, aggregateVitals } from "@/lib/stats/aggregate";
 import type { Visit, Vital } from "@/lib/stats/types";
 
@@ -61,6 +62,7 @@ const q = (v: unknown) => (v === null ? "null" : `'${String(v).replace(/'/g, "''
 beforeAll(async () => {
   db = await PGlite.create();
   await db.exec(STUBS);
+  await db.exec(AUTH_JWT_MFA);
   await db.exec(readFileSync("supabase/migrations/0001_init.sql", "utf8"));
   const m = readFileSync("supabase/migrations/0002_stats.sql", "utf8");
   await db.exec(m);

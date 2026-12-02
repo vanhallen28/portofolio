@@ -1,6 +1,7 @@
 import { readFileSync } from "node:fs";
 import { PGlite } from "@electric-sql/pglite";
 import { beforeAll, describe, expect, it } from "vitest";
+import { AUTH_JWT_MFA } from "./supabase-auth";
 import { seed } from "@/lib/content/seed";
 import { buildSeedSql } from "@/lib/content/seed-sql";
 
@@ -48,6 +49,7 @@ const count = async (sql: string) => Number((await db.query<{ n: number }>(`sele
 beforeAll(async () => {
   db = await PGlite.create();
   await db.exec(SUPABASE_STUBS);
+  await db.exec(AUTH_JWT_MFA);
   await db.exec(migration);
   await db.exec(migration); // must be safe to run twice
   await db.exec(buildSeedSql(seed));

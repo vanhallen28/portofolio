@@ -1,6 +1,7 @@
 import { createServerClient } from "@supabase/ssr";
 import { NextResponse, type NextRequest } from "next/server";
 import { LOCAL_COOKIE, verifyLocalSession } from "@/lib/admin/local-session";
+import { adminCsp } from "@/lib/admin/csp";
 import { backend, supabaseEnv } from "@/lib/env";
 
 /* Guards /admin: refreshes the Supabase session cookie and sends visitors without a session to the
@@ -9,11 +10,23 @@ import { backend, supabaseEnv } from "@/lib/env";
 export async function proxy(request: NextRequest) {
   const { pathname, search } = request.nextUrl;
   const isLogin = pathname === "/admin/login";
-  let response = NextResponse.next({ request });
+  const env = supabaseEnv();
+  const nonce = Buffer.from(crypto.randomUUID()).toString("base64");
+  const csp = adminCsp(nonce, { https: request.nextUrl.protocol === "https:", dev: process.env.NODE_ENV === "development", supabaseUrl: env?.url });
+
+  // Next.js reads the nonce from the request's CSP header and puts it on its own scripts.
+  // Built from request.headers each time, so cookies refreshed below are forwarded too.
+  const forward = () => {
+    const headers = new Headers(request.headers);
+    headers.set("content-security-policy", csp);
+    headers.set("x-nonce", nonce);
+    headers.set("x-admin-path", pathname + search); // where to return after the 2FA code
+    return NextResponse.next({ request: { headers } });
+  };
+  let response = forward();
   let signedIn = false;
 
   const b = backend();
-  const env = supabaseEnv();
   if (b === "supabase" && env) {
     const supabase = createServerClient(env.url, env.anonKey, {
       cookieOptions: { secure: request.nextUrl.protocol === "https:", sameSite: "lax", path: "/" },
@@ -21,7 +34,7 @@ export async function proxy(request: NextRequest) {
         getAll: () => request.cookies.getAll(),
         setAll: (list) => {
           for (const { name, value } of list) request.cookies.set(name, value);
-          response = NextResponse.next({ request });
+          response = forward();
           for (const { name, value, options } of list) response.cookies.set(name, value, options);
         },
       },
@@ -41,6 +54,7 @@ export async function proxy(request: NextRequest) {
   // A signed-in user on /admin/login is NOT bounced to /admin here: the login page itself checks
   // admin rights with Supabase (getUser + admins), so a revoked or non-admin session can still sign in again.
 
+  response.headers.set("Content-Security-Policy", csp);
   response.headers.set("X-Robots-Tag", "noindex, nofollow");
   response.headers.set("Cache-Control", "private, no-store");
   return response;

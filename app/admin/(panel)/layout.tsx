@@ -18,6 +18,9 @@ export default async function PanelLayout({ children }: { children: React.ReactN
     { href: "/admin/stats", label: "Statistik kunjungan" },
     { href: "/admin/settings", label: "Pengaturan situs" },
     { href: "/admin/ads", label: "Kode iklan" },
+    { href: "/admin/brankas", label: "Brankas", group: "Akun" },
+    // An amber dot until 2FA is set up (Supabase only).
+    { href: "/admin/keamanan", label: "Keamanan & 2FA", group: "Akun", dot: admin.mfa === "off" ? "#E39A00" : undefined },
     { href: "/admin/sections/hero", label: "Hero & denah", group: "Beranda" },
     { href: "/admin/sections/works", label: "Karya (teks)", group: "Beranda" },
     { href: "/admin/sections/services", label: "Layanan", group: "Beranda" },

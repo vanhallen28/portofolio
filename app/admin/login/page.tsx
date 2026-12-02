@@ -1,6 +1,6 @@
 import type { Metadata } from "next";
 import { redirect } from "next/navigation";
-import { getAdmin } from "@/lib/admin/auth";
+import { getAdmin, safeAdminPath } from "@/lib/admin/auth";
 import { backend } from "@/lib/env";
 import { LoginForm } from "./LoginForm";
 
@@ -9,7 +9,8 @@ export const metadata: Metadata = { title: "Masuk" };
 export default async function LoginPage({ searchParams }: { searchParams: Promise<{ next?: string }> }) {
   const { next = "/admin" } = await searchParams;
   const b = backend();
-  if (await getAdmin()) redirect("/admin");
+  const admin = await getAdmin();
+  if (admin) redirect(admin.needsCode ? `/admin/login/2fa?next=${encodeURIComponent(safeAdminPath(next))}` : safeAdminPath(next));
   return (
     <main className="adm-login">
       <div className="adm-login-card">

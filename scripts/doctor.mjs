@@ -63,6 +63,14 @@ for (const t of ["visits", "vitals"]) {
   else ok(`Tabel ${t} ada (pengunjung tidak melihat isinya)`);
 }
 
+// Brankas (0003_brankas.sql): visitors can neither read nor change it.
+for (const t of ["vault_meta", "vault_items"]) {
+  const r = await db.from(t).select("*", { head: true, count: "exact" });
+  if (r.error && /42P01|PGRST205/.test(r.error.code ?? "")) bad(`Tabel ${t} belum ada (Brankas & 2FA)`, "Jalankan supabase/migrations/0003_brankas.sql di Supabase → SQL Editor");
+  else if (r.error) ok(`Tabel ${t} ada, dan pengunjung tidak bisa membacanya`);
+  else bad(`Pengunjung BISA membuka tabel ${t}!`, "Jalankan ulang 0003_brankas.sql agar aturan aksesnya terpasang");
+}
+
 const admins = await db.rpc("admin_count");
 if (admins.error) bad(`Fungsi admin_count: ${admins.error.message}`, "Jalankan ulang 0001_init.sql");
 else if (!admins.data) bad("Belum ada akun admin", "Lihat README langkah 4: buat user di Authentication, lalu jalankan insert into public.admins …");

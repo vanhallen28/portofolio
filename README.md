@@ -71,6 +71,7 @@ Di Supabase: **SQL Editor** → **New query**.
 
 1. Salin seluruh isi `supabase/migrations/0001_init.sql`, tempel, klik **Run**. Ini membuat tabel, aturan akses (RLS), dan tempat penyimpanan gambar.
 2. Buat query baru, salin seluruh isi `supabase/seed.sql`, tempel, klik **Run**. Ini mengisi semua konten awal (8 proyek dan 8 studi kasus).
+3. Lalu, masing-masing di query baru: `supabase/migrations/0002_stats.sql` (statistik kunjungan) dan `supabase/migrations/0003_brankas.sql` (2FA admin dan Brankas).
 
 Di Mac, cara cepat menyalin isi file ke clipboard:
 
@@ -136,6 +137,8 @@ Masuk di `https://alamat-situs/admin`.
 
 - **Statistik kunjungan**: kunjungan, pengunjung, klik WhatsApp, dan preview per periode (kalender), dengan sumber, negara, halaman, perangkat, performa web, dan unduhan CSV. Butuh `supabase/migrations/0002_stats.sql` (sekali). Tanpa cookie dan tanpa menyimpan IP.
 - **Kode iklan**: Meta Pixel ID dan ID penayang Google AdSense. Kode resminya dipasang di setiap halaman situs, `/ads.txt` dibuat otomatis.
+- **Keamanan & 2FA**: verifikasi 2 langkah dengan aplikasi authenticator (Google Authenticator, 2FAS, Aegis, 1Password, dll.). Setelah aktif, masuk admin butuh kode 6 angka, dan database menolak perubahan dari sesi tanpa kode. Pasang juga perangkat cadangan. Butuh `supabase/migrations/0003_brankas.sql` (sekali).
+- **Brankas**: kata sandi titipan, hanya untuk admin yang masuk dengan 2FA. Isinya dikunci di browser dengan **kata sandi utama** (AES-256, tidak pernah dikirim) sebelum disimpan, jadi Supabase hanya menyimpan data acak. Kata sandi utama **tidak bisa direset**. Ada pencarian, password acak, salin dengan clipboard yang dikosongkan sendiri, kunci otomatis setelah 5 menit, ganti kata sandi utama, dan unduh/pulihkan cadangan terkunci. Jangan simpan kunci "rumahnya" di sini (email utama, Supabase, Vercel, GitHub, domain).
 
 Klik **Simpan & tayangkan** (atau tekan ⌘S / Ctrl+S): perubahan langsung tampil di situs. Gambar yang diunggah otomatis dikecilkan dan diubah ke WebP di browser sebelum dikirim.
 

@@ -43,6 +43,31 @@ export async function loginAction(_prev: LoginState, form: FormData): Promise<Lo
     await db.auth.signOut({ scope: "local" });
     return { error: "Akun ini belum terdaftar sebagai admin. Jalankan perintah insert into public.admins di README langkah 4." };
   }
+  // 2FA on: the password was only the first step. The session stays at aal1 until the code is typed.
+  const factors = await db.auth.mfa.listFactors();
+  if ((factors.data?.totp ?? []).length > 0) redirect(`/admin/login/2fa?next=${encodeURIComponent(next)}`);
+  redirect(next);
+}
+
+/** Second step of the login: the 6-digit code from the authenticator app. */
+export async function verifyTwoFactorAction(_prev: LoginState, form: FormData): Promise<LoginState> {
+  const next = safeNext(form.get("next"));
+  if (backend() !== "supabase") redirect("/admin");
+  const code = String(form.get("code") ?? "").replace(/\s+/g, "");
+  if (!/^\d{6}$/.test(code)) return { error: "Kodenya 6 angka, dari aplikasi authenticator di HP Anda." };
+  const { createServerSupabase } = await import("@/lib/supabase/server");
+  const db = await createServerSupabase();
+  const list = await db.auth.mfa.listFactors();
+  if (list.error) return { error: "Sesi habis. Masuk lagi dengan email dan kata sandi." };
+  const factors = list.data?.totp ?? [];
+  const chosen = String(form.get("factor") ?? "");
+  const factor = factors.find((f) => f.id === chosen) ?? factors[0];
+  if (!factor) redirect(next); // 2FA was removed meanwhile: nothing to verify
+  const { error } = await db.auth.mfa.challengeAndVerify({ factorId: factor.id, code });
+  if (error) {
+    if (/rate|too many/i.test(error.message)) return { error: "Terlalu banyak percobaan. Tunggu beberapa menit lalu coba lagi." };
+    return { error: "Kode salah atau sudah kedaluwarsa. Tunggu kode berikutnya muncul, lalu coba lagi." };
+  }
   redirect(next);
 }
 

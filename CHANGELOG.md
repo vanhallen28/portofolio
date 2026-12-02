@@ -3,6 +3,21 @@
 Format: setiap rilis dikirim sebagai `portofolio-vX.Y.Z.zip`. Nomor versi naik setiap kali, jadi zip tidak pernah saling tumpuk.
 Petunjuk pasang per versi: `docs/updates/BACA-INI-vX.Y.Z.txt`.
 
+## v0.2.15 — 3 Desember 2026
+
+Brankas dan 2FA untuk admin.
+
+- **Admin → Brankas** (menu baru, grup Akun): kata sandi titipan, hanya untuk admin.
+  - Semua isi (judul, username, password, URL, catatan) dikunci di browser dengan **kata sandi utama** sebelum disimpan: AES-256-GCM, kunci dari PBKDF2-SHA256 600 000 putaran. Server, Supabase, dan cadangannya hanya menyimpan data acak. Kata sandi utama tidak disimpan di mana pun dan tidak bisa direset.
+  - Pencarian dan kategori, pembuat password acak (tanpa huruf mirip), salin username/password (clipboard dikosongkan setelah 30 detik), lihat password (tersembunyi lagi setelah 20 detik), tautan hanya untuk alamat web.
+  - Terkunci sendiri setelah 5 menit tanpa aktivitas, 1 menit tab ditinggal, atau saat halaman ditutup. Salah 5 kali: tunggu 30 detik.
+  - Ganti kata sandi utama (semua entri dikunci ulang lalu disimpan sekaligus), unduh cadangan terkunci, pulihkan dari cadangan, dan hapus Brankas bila kata sandi utama lupa.
+- **Admin → Keamanan & 2FA** (menu baru): verifikasi 2 langkah dengan aplikasi authenticator, perangkat cadangan, hapus perangkat, dan status penjagaan di database. Login meminta kode 6 angka setelah kata sandi (`/admin/login/2fa`).
+- **Database ikut menegakkan 2FA**: `is_admin()` tidak lagi menerima sesi tanpa kode dari admin yang sudah memasang 2FA, jadi kata sandi yang bocor saja tidak bisa mengubah situs lewat API. Brankas selalu wajib sesi 2FA dan hanya terbuka untuk pemiliknya.
+- **Content-Security-Policy untuk /admin** dengan nonce per permintaan: hanya skrip situs ini yang berjalan, dan halaman admin hanya bisa mengirim data ke situs ini dan Supabase. Situs publik tidak berubah.
+- `supabase/migrations/0003_brankas.sql`: tabel Brankas, aturan aksesnya, fungsi simpan-sekaligus, dan `is_admin()` yang baru. Konten, urutan ruang, jalur, dan warna tidak disentuh. `0001_init.sql` memakai `is_admin()` yang sama untuk pemasangan baru.
+- `npm run doctor` memeriksa tabel Brankas. Tes baru: aturan database (aal2, pemilik, simpan-sekaligus), penguncian, alur 2FA, CSP, dan seluruh alur Brankas di browser.
+
 ## v0.2.14 — 8 November 2026
 
 Jalur bisnis dengan nama yang lebih profesional dan bisa diatur sendiri.

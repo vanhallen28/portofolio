@@ -7,7 +7,8 @@ import { localMediaDir } from "@/lib/admin/local-media";
 /* Development only (no Supabase): stores an already-compressed WebP (or a PDF) under .data/uploads. */
 export async function POST(req: Request) {
   if (backend() !== "local") return Response.json({ error: "Hanya untuk mode lokal." }, { status: 404 });
-  if (!(await getAdmin())) return Response.json({ error: "Sesi admin habis. Masuk lagi." }, { status: 401 });
+  const admin = await getAdmin();
+  if (!admin || admin.needsCode) return Response.json({ error: "Sesi admin habis. Masuk lagi." }, { status: 401 });
   const form = await req.formData().catch(() => null);
   const file = form?.get("file");
   if (!(file instanceof File)) return Response.json({ error: "Tidak ada file." }, { status: 400 });

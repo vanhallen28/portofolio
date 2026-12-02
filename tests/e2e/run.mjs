@@ -474,6 +474,174 @@ try {
     assert(a.url().endsWith("/admin/sections/contact"), "halaman tetap berpindah setelah Batal");
   });
 
+  await test("admin dijaga CSP dengan nonce; situs publik tidak berubah", async () => {
+    const r = await fetch(`${BASE}/admin/login`);
+    const csp = r.headers.get("content-security-policy") ?? "";
+    assert(/script-src 'self' 'nonce-[A-Za-z0-9+/=]+' 'strict-dynamic'/.test(csp), `CSP admin salah: ${csp}`);
+    assert(csp.includes("frame-ancestors 'none'") && csp.includes("connect-src 'self'"), "CSP admin kurang lengkap");
+    const nonce = /'nonce-([^']+)'/.exec(csp)[1];
+    const html = await r.text();
+    const scripts = [...html.matchAll(/<script\b[^>]*>/g)].map((m) => m[0]);
+    assert(scripts.length > 0 && scripts.every((s) => s.includes(`nonce="${nonce}"`)), "ada skrip admin tanpa nonce");
+    const again = (await fetch(`${BASE}/admin/login`)).headers.get("content-security-policy");
+    assert(again !== csp, "nonce tidak berganti per permintaan");
+    assert(!(await fetch(`${BASE}/`)).headers.get("content-security-policy"), "situs publik ikut mendapat CSP admin");
+  });
+
+  await test("Keamanan & 2FA: mode lokal menjelaskan bahwa 2FA ada di situs yang tayang", async () => {
+    await a.goto(`${BASE}/admin/keamanan`);
+    assert((await a.textContent("h1")).includes("Keamanan"), "halaman Keamanan tidak tampil");
+    assert((await a.textContent(".adm-main")).includes("Mode lokal"), "penjelasan mode lokal tidak tampil");
+    assert(await a.locator('.adm-nav a[href="/admin/brankas"]').isVisible(), "menu Brankas tidak ada");
+  });
+
+  // Brankas: its own browser context, with clipboard access and a controllable clock (auto-lock).
+  const vctx = await browser.newContext({ viewport: { width: 1280, height: 900 }, permissions: ["clipboard-read", "clipboard-write"], acceptDownloads: true });
+  const b = await vctx.newPage();
+  b.on("console", (m) => { if (m.type() === "error") consoleErrors.push(`[${current}] ${m.text()}`); });
+  b.on("pageerror", (e) => consoleErrors.push(`[${current}] ${e.message}`));
+  let dialogs = 0;
+  b.on("dialog", (d) => { dialogs++; void d.dismiss(); });
+  const vaultFile = path.join(tmp, "vault.json");
+  const MASTER = "kopi susu hangat di pagi hari";
+  const MASTER2 = "teh tarik dingin di sore hari";
+  let generated = "";
+  let backupText = "";
+  const unlock = async (pw) => {
+    await b.getByLabel("Kata sandi utama", { exact: true }).fill(pw);
+    await b.getByRole("button", { name: "Buka", exact: true }).click();
+  };
+
+  await test("Brankas: dibuat dengan kata sandi utama, isinya terkunci di file", async () => {
+    await b.goto(`${BASE}/admin/login?next=/admin/brankas`);
+    await b.fill('input[name="password"]', env.ADMIN_LOCAL_PASSWORD);
+    await b.click('button[type="submit"]');
+    await b.waitForURL(`${BASE}/admin/brankas`);
+    const create = b.getByRole("button", { name: "Buat Brankas" });
+    await b.getByLabel("Kata sandi utama", { exact: true }).fill("pendek");
+    assert(await b.getByText("Terlalu pendek").isVisible(), "kata sandi pendek tidak diperingatkan");
+    await b.getByLabel("Kata sandi utama", { exact: true }).fill(MASTER);
+    await b.getByLabel("Ulangi").fill(MASTER);
+    assert(await create.isDisabled(), "bisa dibuat tanpa mencentang pernyataan");
+    await b.getByLabel("Saya mengerti kata sandi utama tidak bisa dipulihkan.").check();
+    await create.click();
+    await b.getByRole("button", { name: "+ Tambah" }).waitFor({ timeout: 15000 });
+    const f = JSON.parse(readFileSync(vaultFile, "utf8"));
+    assert(f.meta && f.meta.iterations >= 600000 && f.items.length === 0, "file brankas tidak sesuai");
+  });
+
+  await test("Brankas: tambah entri dengan password acak; file hanya berisi data acak", async () => {
+    await b.getByRole("button", { name: "+ Tambah" }).click();
+    await b.getByLabel("Judul").fill("Hosting klien uji");
+    await b.getByLabel("Username atau email").fill("admin@klien-uji.test");
+    await b.getByRole("button", { name: "Buat acak" }).click();
+    generated = await b.locator("#vlt-pw").inputValue();
+    assert(generated.length === 20, `password acak ${generated.length} karakter`);
+    await b.getByLabel("Alamat situs (URL)").fill("panel.klien-uji.test");
+    await b.getByLabel(/Catatan/).fill("PIN-9876-uji");
+    await b.getByRole("button", { name: "Simpan", exact: true }).click();
+    await b.locator(".vlt-item", { hasText: "Hosting klien uji" }).waitFor();
+    const raw = readFileSync(vaultFile, "utf8");
+    for (const s of ["Hosting klien uji", "klien-uji", "PIN-9876", generated]) assert(!raw.includes(s), `teks asli "${s}" ada di file brankas`);
+  });
+
+  await test("Brankas: salin password, lihat, cari, dan tautan hanya untuk alamat web", async () => {
+    const row = b.locator(".vlt-item", { hasText: "Hosting klien uji" });
+    await row.getByRole("button", { name: "Salin sandi" }).click();
+    assert((await b.evaluate(() => navigator.clipboard.readText())) === generated, "password tidak tersalin");
+    await row.getByRole("button", { name: "Lihat" }).click();
+    assert((await row.locator(".vlt-pass").textContent()) === generated, "password tidak tampil");
+    assert((await row.locator('a:has-text("Buka")').getAttribute("href")) === "https://panel.klien-uji.test/", "tautan situs salah");
+    await b.getByRole("button", { name: "+ Tambah" }).click();
+    await b.getByLabel("Judul").fill('<img src=x onerror="alert(1)">');
+    await b.getByLabel("Alamat situs (URL)").fill("javascript:alert(document.cookie)");
+    await b.getByRole("button", { name: "Simpan", exact: true }).click();
+    const evil = b.locator(".vlt-item", { hasText: "<img src=x" });
+    await evil.waitFor();
+    assert((await evil.locator("a").count()) === 0, "alamat javascript: menjadi tautan");
+    assert(dialogs === 0, "skrip dari isi entri berjalan");
+    await b.getByLabel("Cari di Brankas").fill("klien uji");
+    assert((await b.locator(".vlt-item").count()) === 1, "pencarian tidak menyaring");
+    await b.getByLabel("Cari di Brankas").fill("");
+  });
+
+  await test("Brankas: terkunci dengan tombol, sandi salah ditolak, isi tidak diingat setelah muat ulang", async () => {
+    await b.locator(".vlt-item", { hasText: "Hosting klien uji" }).getByRole("button", { name: "Salin sandi" }).click();
+    await b.getByRole("button", { name: "Kunci", exact: true }).click();
+    await b.getByRole("heading", { name: /Brankas terkunci/ }).waitFor();
+    assert((await b.evaluate(() => navigator.clipboard.readText())) === "", "password masih di clipboard setelah dikunci");
+    assert((await b.locator(".vlt-item").count()) === 0, "isi masih tampil setelah dikunci");
+    await unlock("bukan kata sandinya sama sekali");
+    await b.getByText("Kata sandi utama salah.").waitFor();
+    await unlock(MASTER);
+    await b.locator(".vlt-item", { hasText: "Hosting klien uji" }).waitFor();
+    await b.reload();
+    await b.getByRole("heading", { name: /Brankas terkunci/ }).waitFor();
+  });
+
+  await test("Brankas: terkunci otomatis setelah 5 menit tanpa aktivitas", async () => {
+    await b.clock.install();
+    await b.reload();
+    await unlock(MASTER);
+    await b.locator(".vlt-item").first().waitFor();
+    await b.clock.fastForward("05:05");
+    await b.getByRole("heading", { name: /Brankas terkunci/ }).waitFor({ timeout: 5000 });
+    await unlock(MASTER);
+    await b.locator(".vlt-item").first().waitFor();
+  });
+
+  await test("Brankas: ubah dan hapus entri", async () => {
+    await b.locator(".vlt-item", { hasText: "<img src=x" }).getByRole("button", { name: "Ubah" }).click();
+    await b.getByRole("button", { name: "Hapus", exact: true }).click();
+    await b.getByRole("button", { name: "Yakin hapus?" }).click();
+    await b.locator(".vlt-item", { hasText: "<img src=x" }).waitFor({ state: "detached" });
+    await b.locator(".vlt-item", { hasText: "Hosting klien uji" }).getByRole("button", { name: "Ubah" }).click();
+    await b.getByLabel("Judul").fill("Hosting klien uji (baru)");
+    await b.getByRole("button", { name: "Simpan", exact: true }).click();
+    await b.locator(".vlt-item", { hasText: "(baru)" }).waitFor();
+    assert(JSON.parse(readFileSync(vaultFile, "utf8")).items.length === 1, "jumlah entri di file salah");
+  });
+
+  await test("Brankas: ganti kata sandi utama; yang lama tidak berlaku lagi", async () => {
+    await b.getByRole("button", { name: "Ganti kata sandi utama" }).click();
+    await b.getByLabel("Kata sandi utama saat ini").fill(MASTER);
+    await b.getByLabel("Kata sandi utama baru").fill(MASTER2);
+    await b.locator(".vlt-rekey").getByLabel("Ulangi").fill(MASTER2);
+    await b.getByRole("button", { name: "Ganti", exact: true }).click();
+    await b.getByText("Kata sandi utama diganti").waitFor({ timeout: 15000 });
+    assert(JSON.parse(readFileSync(vaultFile, "utf8")).meta.version === 2, "versi brankas tidak naik");
+    await b.getByRole("button", { name: "Kunci", exact: true }).click();
+    await unlock(MASTER);
+    await b.getByText("Kata sandi utama salah.").waitFor();
+    await unlock(MASTER2);
+    await b.locator(".vlt-item", { hasText: "(baru)" }).waitFor();
+  });
+
+  await test("Brankas: cadangan terkunci, hapus brankas, lalu pulihkan", async () => {
+    const [dl] = await Promise.all([b.waitForEvent("download"), b.getByRole("button", { name: "Unduh cadangan" }).click()]);
+    backupText = readFileSync(await dl.path(), "utf8");
+    const back = JSON.parse(backupText);
+    assert(back.format === "vl-brankas" && back.items.length === 1, "isi cadangan salah");
+    assert(!backupText.includes("klien uji") && !backupText.includes(generated), "cadangan berisi teks asli");
+    await b.getByRole("button", { name: "Kunci", exact: true }).click();
+    await b.getByText("Lupa kata sandi utama?").click();
+    const del = b.getByRole("button", { name: "Hapus Brankas dan mulai dari awal" });
+    assert(await del.isDisabled(), "bisa dihapus tanpa mengetik HAPUS");
+    await b.getByLabel("Ketik HAPUS untuk menghapus Brankas").fill("HAPUS");
+    await del.click();
+    await b.getByRole("button", { name: "Buat Brankas" }).waitFor();
+    assert(JSON.parse(readFileSync(vaultFile, "utf8")).meta === null, "brankas tidak terhapus");
+    await b.locator('input[type="file"]').setInputFiles({ name: "brankas.json", mimeType: "application/json", buffer: Buffer.from(backupText) });
+    await b.getByLabel("Kata sandi utama saat cadangan dibuat").fill(MASTER);
+    await b.getByRole("button", { name: "Pulihkan" }).click();
+    await b.getByText("Kata sandi utama cadangan ini salah.").waitFor();
+    await b.getByLabel("Kata sandi utama saat cadangan dibuat").fill(MASTER2);
+    await b.getByRole("button", { name: "Pulihkan" }).click();
+    await b.locator(".vlt-item", { hasText: "(baru)" }).waitFor({ timeout: 15000 });
+  });
+
+  await vctx.close();
+
   await a.context().close();
 
   await test("tidak ada error di konsol", async () => {

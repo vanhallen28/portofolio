@@ -1,0 +1,153 @@
+PORTOFOLIO v0.2.15 — BACA INI DULU
+================================================================
+
+Brankas (kata sandi titipan) dan 2FA untuk admin.
+
+- Admin → Brankas: tempat menitip kata sandi, hanya untuk Anda.
+  Isinya dikunci di browser dengan KATA SANDI UTAMA sebelum dikirim
+  (AES-256). Supabase, Vercel, dan cadangan database hanya menyimpan
+  data acak. Kata sandi utama tidak disimpan di mana pun.
+- Admin → Keamanan & 2FA: setelah kata sandi admin, masuk juga butuh
+  kode 6 angka dari aplikasi authenticator di HP. Database ikut
+  menolak perubahan dari sesi tanpa kode.
+- Brankas hanya terbuka setelah 2FA aktif dan Anda masuk dengan kode.
+- Halaman admin kini dijaga Content-Security-Policy: hanya skrip
+  milik situs ini yang boleh jalan, dan halaman admin hanya bisa
+  mengirim data ke situs ini dan Supabase.
+
+
+1. PASANG (salin-tempel di Terminal)
+----------------------------------------------------------------
+
+  cd ~/Documents/Virgiawan/PROJECT/portofolio
+  unzip -o ~/Downloads/portofolio-v0.2.15.zip -d .
+  npm install
+  npm run build
+  git add -A
+  git commit -m "v0.2.15: Brankas dan 2FA admin"
+  git push
+
+
+2. SUPABASE (sekali saja)
+----------------------------------------------------------------
+
+a. Tunggu deploy v0.2.15 di Vercel berstatus Ready.
+
+b. Di Terminal:
+
+     pbcopy < supabase/migrations/0003_brankas.sql
+
+c. Supabase → SQL Editor → New query, tempel (Cmd+V), Run.
+   Hasilnya "Success. No rows returned" (itu normal).
+
+   File ini menambah dua tabel Brankas dan membuat database meminta
+   kode 2FA dari admin yang sudah memasang 2FA. Konten situs, urutan
+   ruang, jalur, dan warna tidak disentuh. Aman dijalankan ulang.
+
+
+3. AKTIFKAN 2FA (urutannya penting)
+----------------------------------------------------------------
+
+a. Pasang aplikasi authenticator di HP: Google Authenticator,
+   Microsoft Authenticator, 2FAS, Aegis, atau 1Password.
+
+b. Buka /admin → Keamanan & 2FA → "Aktifkan 2FA".
+   Pindai kode QR, ketik 6 angkanya, klik Aktifkan.
+
+   Bila muncul "2FA dimatikan di Supabase": buka Supabase →
+   Authentication, cari pengaturan Multi-Factor (MFA), aktifkan
+   App Authenticator (TOTP), lalu ulangi. (Biasanya sudah aktif.)
+
+c. LANGSUNG tambah perangkat cadangan di halaman yang sama (HP kedua,
+   tablet, atau aplikasi authenticator lain). Supabase tidak memberi
+   kode cadangan, jadi perangkat kedua inilah jalan keluar bila HP
+   hilang.
+
+d. Keluar, lalu masuk lagi: setelah email dan kata sandi, halaman
+   meminta kode 6 angka.
+
+e. Kartu "Penjagaan di database" di halaman Keamanan harus berbunyi
+   "✓ Aktif". Bila tertulis "Sebagian", kirim tangkapan layarnya.
+
+
+4. BUAT BRANKAS
+----------------------------------------------------------------
+
+a. /admin → Brankas → isi kata sandi utama dua kali, centang
+   pernyataan, klik "Buat Brankas".
+
+   - Pakai yang BERBEDA dari kata sandi admin. Paling mudah: kalimat
+     4–5 kata yang hanya Anda tahu.
+   - Tulis di kertas dan simpan di tempat aman. LUPA = ISI BRANKAS
+     TIDAK BISA DIBUKA LAGI, oleh siapa pun.
+
+b. Tambah entri: judul, kategori, username, password (ada tombol
+   "Buat acak"), URL, catatan.
+
+c. Sesekali klik "Unduh cadangan" dan simpan filenya di luar komputer
+   (flashdisk/cloud). File itu tetap terkunci; dipulihkan dari layar
+   awal Brankas dengan kata sandi utama saat cadangan dibuat.
+
+Yang sebaiknya TIDAK dititipkan di Brankas: kunci "rumahnya" sendiri,
+yaitu email utama, akun Supabase, Vercel, GitHub, dan registrar
+domain. Simpan yang itu di pengelola password pribadi (Bitwarden,
+1Password, atau KeePassXC).
+
+Kebiasaan Brankas:
+- Terkunci sendiri setelah 5 menit tanpa aktivitas, saat tab ditinggal
+  1 menit, dan saat halaman ditutup atau dimuat ulang.
+- Password yang disalin dihapus dari clipboard setelah 30 detik.
+- Password yang ditampilkan disembunyikan lagi setelah 20 detik.
+- Salah kata sandi utama 5 kali: tunggu 30 detik.
+
+
+5. KEHILANGAN HP (dan tidak ada perangkat cadangan)
+----------------------------------------------------------------
+
+Hapus 2FA akun Anda lewat Supabase → SQL Editor (ganti emailnya):
+
+  delete from auth.mfa_factors
+  where user_id = (select id from auth.users where email = 'EMAIL-ADMIN-ANDA');
+
+Lalu masuk ke /admin dengan email dan kata sandi seperti biasa, dan
+pasang 2FA lagi (langkah 3). Isi Brankas tidak ikut terhapus; tetap
+dibuka dengan kata sandi utama yang sama.
+
+JANGAN menghapus user admin di Authentication → Users: Brankas terikat
+ke user itu dan ikut terhapus.
+
+
+6. MOHON DICEK SETELAH DEPLOY
+----------------------------------------------------------------
+
+[ ] Login meminta kode 6 angka setelah 2FA aktif; kode salah ditolak.
+[ ] Keamanan & 2FA: dua perangkat terdaftar (utama + cadangan),
+    kartu database "✓ Aktif".
+[ ] Brankas: buat, tambah entri, Kunci, buka lagi, Salin sandi.
+[ ] Unduh cadangan sekali dan simpan filenya.
+[ ] Halaman admin lain (proyek, upload gambar, statistik) tetap
+    normal. Bila ada yang tidak tampil, kirim tangkapan layar Console
+    browser (Cmd+Option+J).
+
+
+7. ISI ZIP
+----------------------------------------------------------------
+
+Baru:
+  supabase/migrations/0003_brankas.sql
+  app/admin/(panel)/brankas/ (halaman + aksi), app/admin/(panel)/keamanan/
+  app/admin/login/2fa/ (langkah kode saat masuk)
+  components/admin/vault/VaultApp.tsx, components/admin/security/SecurityPanel.tsx
+  lib/vault/ (penguncian, bentuk data, penyimpanan), lib/admin/csp.ts
+  tests/sql/security.test.ts, tests/unit/vault.test.ts,
+  tests/unit/security.test.ts, tests/unit/mfa-flow.test.ts
+
+Diubah:
+  proxy.ts (CSP admin), lib/admin/auth.ts (status 2FA),
+  app/admin/login/ (langkah 2FA), menu admin, admin.css,
+  supabase/migrations/0001_init.sql (fungsi is_admin sama dengan 0003,
+  untuk pemasangan baru), scripts/doctor.mjs (cek tabel Brankas),
+  README, tes e2e.
+
+Tidak ada file yang dihapus. File SQL versi sebelumnya tidak berubah
+selain fungsi is_admin di 0001 (isi persis sama dengan 0003).

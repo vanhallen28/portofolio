@@ -11,7 +11,8 @@ const wibTime = (iso: string) => new Date(Date.parse(iso) + WIB).toISOString().r
 const cell = (v: unknown) => { const s = String(v ?? ""); return /[",\n;]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s; };
 
 export async function GET(request: Request) {
-  if (!(await getAdmin())) return new Response("Masuk sebagai admin dulu.", { status: 401 });
+  const admin = await getAdmin();
+  if (!admin || admin.needsCode) return new Response("Masuk sebagai admin dulu.", { status: 401 });
   const u = new URL(request.url);
   const kind = u.searchParams.get("kind") === "vitals" ? "vitals" : "visits";
   const r = parseRange(u.searchParams.get("from") ?? undefined, u.searchParams.get("to") ?? undefined);
